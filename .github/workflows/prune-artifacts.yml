@@ -1,0 +1,72 @@
+name: Keep latest Actions artifacts
+
+on:
+  workflow_run:
+    workflows: [Mobile checks, Publish Android release]
+    types: [completed]
+  schedule:
+    - cron: '37 22 * * 0'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+concurrency:
+  group: prune-actions-artifacts
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Remove older artifacts by name
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          import time
+          from functools import cache
+
+          repository = os.environ['GITHUB_REPOSITORY']
+
+          def api(path, *args):
+              return subprocess.check_output(
+                  ['gh', 'api', f'repos/{repository}/actions/{path}', *args],
+                  text=True,
+              )
+
+          @cache
+          def run_completed(run_id):
+              return api(f'runs/{run_id}', '--jq', '.status').strip() == 'completed'
+
+          pages = json.loads(api('artifacts?per_page=100', '--paginate', '--slurp'))
+          live_artifacts = [
+              artifact for page in pages for artifact in page['artifacts']
+              if not artifact['expired']
+          ]
+          live_artifacts.sort(key=lambda item: (item['created_at'], item['id']), reverse=True)
+
+          latest_by_name = {}
+          deleted = 0
+          for artifact in live_artifacts:
+              latest = latest_by_name.setdefault(artifact['name'], artifact)
+              if latest is artifact:
+                  continue
+              # Wait until both runs finish so no jobs lose an artifact in use.
+              latest_run = latest.get('workflow_run')
+              old_run = artifact.get('workflow_run')
+              if not latest_run or not old_run:
+                  continue
+              if not run_completed(latest_run['id']) or not run_completed(old_run['id']):
+                  continue
+
+              api(f"artifacts/{artifact['id']}", '--method', 'DELETE', '--silent')
+              deleted += 1
+              time.sleep(1)
+
+          print(f'Deleted {deleted} older artifacts across {len(latest_by_name)} names.')
+          PY
