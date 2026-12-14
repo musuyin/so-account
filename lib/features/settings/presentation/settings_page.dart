@@ -43,25 +43,24 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   Widget section(String title) => Padding(
-    padding: const EdgeInsets.only(top: 20, bottom: 10),
+    padding: const EdgeInsets.only(top: 12, bottom: 8),
     child: Text(title, style: Theme.of(context).textTheme.titleMedium),
   );
 
   Widget tiles(List<Widget> children) => LayoutBuilder(
     builder: (context, constraints) {
       final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
-      final count = scale > 1.3 ? 3 : 5;
+      final columns = (constraints.maxWidth / (68 * scale)).floor().clamp(2, 4);
+      final count = children.length == 9 && columns >= 3
+          ? 3
+          : columns.clamp(2, children.length);
       final width = (constraints.maxWidth - (count - 1) * 6) / count;
       return Wrap(
         spacing: 6,
         runSpacing: 6,
         children: [
           for (final child in children)
-            SizedBox(
-              width: width,
-              height: scale > 1.3 ? 108 * scale / 1.5 : 88,
-              child: child,
-            ),
+            SizedBox(width: width, height: 50 + 32 * scale, child: child),
         ],
       );
     },
@@ -254,10 +253,8 @@ class _SettingsTile extends StatelessWidget {
                         Text(
                           label,
                           textAlign: TextAlign.center,
-                          style: compact
-                              ? Theme.of(context).textTheme.labelSmall
-                                    ?.copyWith(fontSize: 12, height: 1.25)
-                              : Theme.of(context).textTheme.labelMedium,
+                          style: Theme.of(context).textTheme.labelLarge
+                              ?.copyWith(height: 1.25),
                         ),
                       ],
                     ),

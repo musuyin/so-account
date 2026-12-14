@@ -53,6 +53,19 @@ class _FlowBarsState extends State<FlowBars> {
   Widget build(BuildContext context) {
     final points = widget.points;
     if (points.isEmpty) return const Text('暂无收支数据');
+    if (points.every((p) => p.expense == 0 && p.income == 0)) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        child: Center(
+          child: Text(
+            widget.groupByMetric ? '两期均无收支记录' : '这段时间暂无收支记录',
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      );
+    }
     final series = switch (widget.metric) {
       FlowMetric.compare => [
         points.map((p) => p.income).toList(),
@@ -76,7 +89,7 @@ class _FlowBarsState extends State<FlowBars> {
     };
     final values = series.expand((s) => s);
     final minValue = values.fold<int>(0, math.min);
-    final maxValue = values.fold<int>(1, math.max);
+    final maxValue = values.fold<int>(0, math.max);
     final point = selected == null ? null : points[selected!];
     String detail(ReportPoint p) =>
         '${p.label}\n收入 ${decimalMoney(p.income, widget.currency)} · 支出 ${decimalMoney(p.expense, widget.currency)} · 结余 ${decimalMoney(p.income - p.expense, widget.currency)}';
@@ -136,7 +149,7 @@ class _FlowBarsState extends State<FlowBars> {
                             series,
                             colors,
                             minValue,
-                            maxValue,
+                            maxValue == minValue ? minValue + 1 : maxValue,
                             widget.line,
                             Theme.of(context).colorScheme.outlineVariant,
                             selected,
@@ -255,6 +268,14 @@ class _FlowPainter extends CustomPainter {
     double y(int v) =>
         8 + (size.height - 16) * (maximum - v) / (maximum - minimum);
     final zero = y(0);
+    for (var step = 1; step <= 3; step++) {
+      final dy = 8 + (size.height - 16) * step / 4;
+      canvas.drawLine(
+        Offset(0, dy),
+        Offset(size.width, dy),
+        Paint()..color = axis.withValues(alpha: .4),
+      );
+    }
     canvas.drawLine(
       Offset(0, zero),
       Offset(size.width, zero),
@@ -308,14 +329,22 @@ class _FlowPainter extends CustomPainter {
             }
             continue;
           }
-          final w = math.min(18.0, unit / (series.length + 2));
+          final w = math.min(20.0, unit * .78 / series.length);
           final left = x + (s - series.length / 2) * w;
-          canvas.drawRect(
-            Rect.fromLTRB(
-              left,
-              math.min(zero, valueY),
-              left + w - 2,
-              math.max(zero, valueY),
+          final gap = math.min(2.0, w * .20);
+          final radius = Radius.circular(math.min(w * .25, 4.0));
+          canvas.drawRRect(
+            RRect.fromRectAndCorners(
+              Rect.fromLTRB(
+                left + gap / 2,
+                math.min(zero, valueY),
+                left + w - gap / 2,
+                math.max(zero, valueY),
+              ),
+              topLeft: valueY < zero ? radius : Radius.zero,
+              topRight: valueY < zero ? radius : Radius.zero,
+              bottomLeft: valueY > zero ? radius : Radius.zero,
+              bottomRight: valueY > zero ? radius : Radius.zero,
             ),
             Paint()..color = colors[s],
           );

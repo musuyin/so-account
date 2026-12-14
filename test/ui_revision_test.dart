@@ -49,9 +49,20 @@ void main() {
         await helper.capture(t, boundary, 'revision-$name-${width.toInt()}');
         if (name == 'settings') {
           if (width == 390) {
+            final rows = [
+              ['归档账户', '心愿', '收支分类'],
+              ['物品种类', '导入', '导出'],
+              ['备份恢复', '数据管理', '更新'],
+            ];
+            for (final row in rows) {
+              expect(
+                row.map((name) => t.getTopLeft(find.text(name)).dy).toSet(),
+                hasLength(1),
+              );
+            }
             expect(
-              t.getTopLeft(find.text('归档账户')).dy,
-              t.getTopLeft(find.text('导入')).dy,
+              rows.map((row) => t.getTopLeft(find.text(row.first)).dy).toSet(),
+              hasLength(3),
             );
           }
           await t.tap(find.text('导出'));

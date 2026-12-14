@@ -250,27 +250,28 @@ void main() {
       await t.pump(const Duration(milliseconds: 1));
     },
   );
-  testWidgets(
-    'home calendar omits explanatory legend and keeps date filtering',
-    (t) async {
-      final db = await h.seed(t);
-      final boundary = GlobalKey();
-      await h.mount(t, db, const HomePage(), boundary: boundary);
-      for (final label in ['日净支出', '日净收入', '今日细框', '选中粗框']) {
-        expect(find.text(label), findsNothing);
-      }
-      final now = DateTime.now();
-      final date = '${now.year}-${now.month.toString().padLeft(2, '0')}-02';
-      await t.tap(h.key('calendar-$date'));
-      await h.settle(t);
-      expect(
-        t.widget<Semantics>(h.key('calendar-$date')).properties.selected,
-        isTrue,
-      );
-      await h.capture(t, boundary, 'v211-home-calendar');
-      expect(t.takeException(), isNull);
-      await t.pumpWidget(const SizedBox.shrink());
-      await t.pump(const Duration(milliseconds: 1));
-    },
-  );
+  testWidgets('home calendar keeps the concise scale and date filtering', (
+    t,
+  ) async {
+    final db = await h.seed(t);
+    final boundary = GlobalKey();
+    await h.mount(t, db, const HomePage(), boundary: boundary);
+    expect(find.text('− 净支出'), findsOneWidget);
+    expect(find.text('+ 净收入'), findsOneWidget);
+    for (final label in ['今日细框', '选中粗框']) {
+      expect(find.text(label), findsNothing);
+    }
+    final now = DateTime.now();
+    final date = '${now.year}-${now.month.toString().padLeft(2, '0')}-02';
+    await t.tap(h.key('calendar-$date'));
+    await h.settle(t);
+    expect(
+      t.widget<Semantics>(h.key('calendar-$date')).properties.selected,
+      isTrue,
+    );
+    await h.capture(t, boundary, 'v211-home-calendar');
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox.shrink());
+    await t.pump(const Duration(milliseconds: 1));
+  });
 }

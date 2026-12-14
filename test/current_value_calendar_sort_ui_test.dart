@@ -31,6 +31,17 @@ Future<void> fonts() async {
 }
 
 void main() {
+  void expectSort(WidgetTester t, String selected) {
+    for (final label in inventorySortOptions.values) {
+      final chip = find.widgetWithText(ChoiceChip, label);
+      expect(
+        t.widget<ChoiceChip>(chip).selected,
+        label == selected,
+        reason: label,
+      );
+    }
+  }
+
   for (final palette in AppPalette.values) {
     for (final brightness in Brightness.values) {
       testWidgets(
@@ -254,7 +265,7 @@ void main() {
 
   for (final brightness in Brightness.values) {
     testWidgets(
-      'inventory changes and remembers dropdown sorting in $brightness',
+      'inventory changes and remembers direct sorting in $brightness',
       (t) async {
         t.view.physicalSize = const Size(320, 900);
         t.view.devicePixelRatio = 1;
@@ -288,14 +299,12 @@ void main() {
           brightness: brightness,
           boundary: boundary,
         );
-        final dropdown = support.key('inventory-sort');
+        final options = support.key('inventory-sort');
         double top(String item) => t.getTopLeft(find.text(item)).dy;
-        expect(find.text('排序：按名称'), findsOneWidget);
+        expectSort(t, '按名称');
         await support.show(t, find.text('Beta'));
         expect(top('Alpha'), lessThan(top('Beta')));
-        await support.show(t, dropdown);
-        await t.tap(dropdown);
-        await t.pumpAndSettle();
+        await support.show(t, options);
         expect(find.text('最近添加'), findsOneWidget);
         expect(find.text('按名称'), findsOneWidget);
         expect(find.text('价格从高到低'), findsOneWidget);
@@ -304,14 +313,9 @@ void main() {
           boundary,
           'v212-inventory-sort-${brightness.name}-320',
         );
-        await t.tapAt(const Offset(10, 40));
-        await t.pumpAndSettle();
-        expect(find.text('排序：按名称'), findsOneWidget);
-        await t.tap(dropdown);
-        await t.pumpAndSettle();
         await t.tap(find.text('价格从高到低'));
         await support.settle(t);
-        expect(find.text('排序：价格从高到低'), findsOneWidget);
+        expectSort(t, '价格从高到低');
         await support.show(t, find.text('Alpha'));
         expect(top('Beta'), lessThan(top('Alpha')));
         await support.mount(
@@ -320,7 +324,7 @@ void main() {
           const InventoryPage(),
           brightness: brightness,
         );
-        expect(find.text('排序：价格从高到低'), findsOneWidget);
+        expectSort(t, '价格从高到低');
         expect(t.takeException(), isNull);
         await t.pumpWidget(const SizedBox.shrink());
         await t.pump(const Duration(milliseconds: 1));
@@ -374,10 +378,9 @@ void main() {
     await support.settle(t);
     await t.tap(find.text('收起筛选'));
     await support.settle(t);
-    final dropdown = support.key('inventory-sort');
-    expect(find.text('排序：按名称'), findsOneWidget);
-    await t.tap(dropdown);
-    await t.pumpAndSettle();
+    final options = support.key('inventory-sort');
+    expectSort(t, '按名称');
+    await support.show(t, options);
     await t.tap(find.text('价格从高到低'));
     await support.settle(t);
     final preferences = (await t.runAsync(
@@ -387,16 +390,15 @@ void main() {
       preferences.singleWhere((p) => p.key == inventorySortKey).value,
       'price',
     );
-    expect(find.text('排序：价格从高到低'), findsOneWidget);
+    expectSort(t, '价格从高到低');
     double top(String item) => t.getTopLeft(find.text(item)).dy;
     expect(top('Beta'), lessThan(top('Gamma')));
     expect(top('Gamma'), lessThan(top('Alpha')));
     await support.capture(t, boundary, 'v213-inventory-price-sort');
-    await t.tap(dropdown);
-    await t.pumpAndSettle();
+    await support.show(t, options);
     await t.tap(find.text('按名称'));
     await support.settle(t);
-    expect(find.text('排序：按名称'), findsOneWidget);
+    expectSort(t, '按名称');
     expect(top('Alpha'), lessThan(top('Beta')));
     expect(top('Beta'), lessThan(top('Gamma')));
     await t.pumpWidget(const SizedBox.shrink());

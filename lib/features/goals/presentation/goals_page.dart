@@ -4,8 +4,10 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/currency_button.dart';
 import '../../../app/providers/providers.dart';
 import '../../../app/widgets.dart';
+import '../../../app/theme/app_typography.dart';
 import '../../../core/money/money.dart';
 import '../../../core/time/business_date.dart';
 import '../../../data/database/app_database.dart';
@@ -48,12 +50,10 @@ class _GoalsPageState extends ConsumerState<GoalsPage> {
     appBar: AppBar(
       title: const Text('心愿'),
       actions: [
-        DropdownButton<String>(
+        CurrencyButton(
+          key: const ValueKey('goals-currency'),
           value: currency,
-          onChanged: (v) => setState(() => currency = v!),
-          items: currencies
-              .map((c) => DropdownMenuItem(value: c, child: Text(c)))
-              .toList(),
+          onChanged: (v) => setState(() => currency = v),
         ),
 
         PopupMenuButton<bool>(
@@ -74,10 +74,9 @@ class _GoalsPageState extends ConsumerState<GoalsPage> {
         ),
       ],
     ),
-    floatingActionButton: FloatingActionButton.extended(
+    bottomNavigationBar: CreateAction(
       onPressed: () => openForm(context, GoalForm(initialCurrency: currency)),
-      icon: const Icon(Icons.add),
-      label: const Text('新增目标'),
+      label: '新增目标',
     ),
     body: DataView(
       builder: (data) {
@@ -116,38 +115,38 @@ class _GoalsPageState extends ConsumerState<GoalsPage> {
                 return value != 0 ? value : b.createdAt.compareTo(a.createdAt);
               });
         return ListView(
-          padding: const EdgeInsets.fromLTRB(12, 4, 12, 80),
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
           children: [
-            Wrap(
-              spacing: 12,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                DropdownButton<String>(
-                  value: sort,
-                  onChanged: (v) => setState(() => sort = v!),
-                  items: const [
-                    DropdownMenuItem(value: 'priority', child: Text('优先级排序')),
-                    DropdownMenuItem(value: 'deadline', child: Text('截止日期排序')),
-                    DropdownMenuItem(value: 'progress', child: Text('进度排序')),
-                  ],
-                ),
-              ],
-            ),
-            Card(
-              borderOnForeground: false,
-              color: Theme.of(context).colorScheme.primaryContainer,
+            OverviewCard(
               child: Padding(
                 padding: const EdgeInsets.all(12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    ParameterText('进行中 · ${active.length} 个目标'),
+                    Text('进行中 · ${active.length} 个目标'),
                     const SizedBox(height: 8),
-                    Text(
-                      decimalMoney(saved, currency),
-                      style: Theme.of(context).textTheme.headlineSmall,
+                    MoneySummary(
+                      values: [
+                        (
+                          label: '已攒',
+                          amount: decimalMoney(saved, currency),
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                        (
+                          label: '目标金额',
+                          amount: decimalMoney(target, currency),
+                          color: null,
+                        ),
+                      ],
                     ),
-                    Text('已记录进度 / 目标 ${decimalMoney(target, currency)}'),
+                    if (target > 0) ...[
+                      const SizedBox(height: 10),
+                      LinearProgressIndicator(
+                        value: (saved / target).clamp(0, 1),
+                        borderRadius: BorderRadius.circular(8),
+                        semanticsLabel: '进行中目标总进度',
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -170,8 +169,29 @@ class _GoalsPageState extends ConsumerState<GoalsPage> {
                   ),
               ],
             ),
-            if (goals.isEmpty)
-              const EmptyState('还没有符合条件的目标', '添加一个心愿，或为下一次旅行开始攒钱。'),
+            SortOptions(
+              value: sort,
+              options: const {
+                'priority': '优先级',
+                'deadline': '截止日期',
+                'progress': '进度',
+              },
+              onChanged: (value) => setState(() => sort = value),
+            ),
+            if (goals.isEmpty) ...[
+              EmptyState(
+                '还没有符合条件的目标',
+                all.isEmpty ? '点击“新增目标”记录心愿。' : '换个关键词或状态试试。',
+              ),
+              if (all.isNotEmpty)
+                TextButton(
+                  onPressed: () => setState(() {
+                    search = '';
+                    status = 'all';
+                  }),
+                  child: const Text('查看全部目标'),
+                ),
+            ],
             for (final goal in goals)
               Card(
                 borderOnForeground: false,

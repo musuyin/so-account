@@ -116,6 +116,24 @@ void main() {
     },
   );
 
+  test(
+    'search includes transfer destinations, even for archived accounts',
+    () async {
+      final transfer = await reads.home((
+        month: '2026-10',
+        currency: 'CNY',
+        day: null,
+        kind: 'transfer',
+        category: null,
+        search: '  合成银行卡 ',
+        limit: 1,
+      ));
+      expect(transfer.count, 1);
+      expect(transfer.data.entries.single.targetAccountId, other);
+      expect(transfer.matchingTotal(EntryKind.expense), 0);
+    },
+  );
+
   test('month paging leaves daily and range aggregates complete; edits reload a unique prefix', () async {
     const q = (
       month: '2026-10',
@@ -188,6 +206,13 @@ void main() {
       limit: 1,
     ));
     expect(one.data.entries.length, 1);
+    expect(
+      one.matchingTotal(EntryKind.expense),
+      expected
+          .where((e) => e.kind == 'expense')
+          .fold<int>(0, (sum, e) => sum + e.amount),
+    );
+    expect(one.count, expected.where((e) => e.kind == 'expense').length);
     expect(
       one.filteredDaily['2026-10-01']!['expense'],
       view.filteredDaily['2026-10-01']!['expense'],

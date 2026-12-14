@@ -94,7 +94,11 @@ class _InvestmentValueFormState extends ConsumerState<InvestmentValueForm> {
   }
 
   @override
-  Widget build(BuildContext context) => FormFrame(
+  Widget build(BuildContext context) => ref.watch(assetAmountsHiddenProvider)
+      ? const HiddenAssetForm()
+      : buildVisibleForm(context);
+
+  Widget buildVisibleForm(BuildContext context) => FormFrame(
     title: '更新当前资产',
     currency: widget.account.currency,
     saving: saving,

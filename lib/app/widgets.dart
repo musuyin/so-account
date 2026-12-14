@@ -28,7 +28,7 @@ class DataView extends ConsumerWidget {
       );
 }
 
-class QueryView<T> extends ConsumerWidget {
+class QueryView<T> extends StatefulWidget {
   const QueryView({
     super.key,
     required this.value,
@@ -36,14 +36,37 @@ class QueryView<T> extends ConsumerWidget {
     required this.retry,
   });
   final AsyncValue<T> value;
-  final Widget Function(T) builder;
+  final Widget Function(T, bool refreshing) builder;
   final VoidCallback retry;
   @override
-  Widget build(BuildContext context, WidgetRef ref) => value.when(
-    data: builder,
-    loading: () => const Center(child: CircularProgressIndicator()),
+  State<QueryView<T>> createState() => _QueryViewState<T>();
+}
+
+// Keep the search field mounted while a new filter or page is loading.
+// Callers key this widget by scope and omit stale rows during the refresh.
+class _QueryViewState<T> extends State<QueryView<T>> {
+  T? previous;
+  @override
+  void didUpdateWidget(QueryView<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.value.isLoading) {
+      previous = null;
+    } else if (oldWidget.value.hasValue) {
+      previous = oldWidget.value.value;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.value.when(
+    data: (value) => widget.builder(value, false),
+    loading: () => previous == null
+        ? const Center(child: CircularProgressIndicator())
+        : widget.builder(previous as T, true),
     error: (_, _) => Center(
-      child: FilledButton(onPressed: retry, child: const Text('读取失败，重新加载')),
+      child: FilledButton(
+        onPressed: widget.retry,
+        child: const Text('读取失败，重新加载'),
+      ),
     ),
   );
 }
@@ -102,6 +125,36 @@ Future<bool> perform(
   }
 }
 
+/// Reserve the button's own space so the last visible amount and menu
+/// remain reachable, including on phones with enlarged text.
+class CreateAction extends StatelessWidget {
+  const CreateAction({super.key, required this.label, required this.onPressed});
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    top: false,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      child: Center(
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: onPressed,
+              icon: const Icon(Icons.add),
+              label: Text(label),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 class EmptyState extends StatelessWidget {
   const EmptyState(this.title, this.subtitle, {super.key});
   final String title, subtitle;
@@ -116,8 +169,39 @@ class EmptyState extends StatelessWidget {
           color: Theme.of(context).colorScheme.secondary,
         ),
         const SizedBox(height: 8),
-        Text(title, style: Theme.of(context).textTheme.titleMedium),
+        Text(
+          title,
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        if (subtitle.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            subtitle,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
       ],
+    ),
+  );
+}
+
+/// Never build prefilled asset fields or their semantics in privacy mode.
+class HiddenAssetForm extends ConsumerWidget {
+  const HiddenAssetForm({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Scaffold(
+    appBar: AppBar(title: const Text('金额已隐藏')),
+    body: Center(
+      child: FilledButton.icon(
+        icon: const Icon(Icons.visibility_outlined),
+        onPressed: () => ref.read(assetAmountsHiddenProvider.notifier).toggle(),
+        label: const Text('显示资产金额并继续'),
+      ),
     ),
   );
 }
@@ -238,47 +322,80 @@ class ClearableSearch extends StatefulWidget {
     required this.value,
     required this.onChanged,
     required this.hint,
+    this.autofocus = false,
   });
+  final bool autofocus;
   final String value, hint;
   final ValueChanged<String> onChanged;
   @override
   State<ClearableSearch> createState() => _ClearableSearchState();
 }
 
-/// A compact single-choice filter with the full choices available in its menu.
-class ChoiceFilter extends StatelessWidget {
-  const ChoiceFilter({
+/// Shared high-level summary, kept visually distinct from list cards.
+class OverviewCard extends StatelessWidget {
+  const OverviewCard({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final tint = colors.primary.withValues(alpha: .10);
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: tint),
+      ),
+      child: Ink(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Color.alphaBlend(tint, colors.surfaceContainerLow),
+              colors.surfaceContainerLow,
+            ],
+          ),
+        ),
+        child: child,
+      ),
+    );
+  }
+}
+
+class SortOptions extends StatelessWidget {
+  const SortOptions({
     super.key,
     required this.value,
     required this.options,
-    required this.onSelected,
+    required this.onChanged,
   });
   final String value;
   final Map<String, String> options;
-  final ValueChanged<String> onSelected;
-
+  final ValueChanged<String>? onChanged;
   @override
-  Widget build(BuildContext context) => PopupMenuButton<String>(
-    tooltip: options.values.first,
-    initialValue: value,
-    onSelected: onSelected,
-    itemBuilder: (_) => [
-      for (final option in options.entries)
-        CheckedPopupMenuItem(
-          value: option.key,
-          checked: value == option.key,
-          child: Text(option.value),
+  Widget build(BuildContext context) => Wrap(
+    spacing: 6,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [
+      Icon(
+        Icons.sort_rounded,
+        size: 18,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+        semanticLabel: '排序',
+      ),
+      for (final entry in options.entries)
+        ChoiceChip(
+          label: Text(entry.value),
+          selected: value == entry.key,
+          onSelected: onChanged == null
+              ? null
+              : (selected) {
+                  if (selected) onChanged!(entry.key);
+                },
         ),
     ],
-    child: Chip(
-      label: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(options[value]!),
-          const Icon(Icons.arrow_drop_down, size: 16),
-        ],
-      ),
-    ),
   );
 }
 
@@ -304,6 +421,8 @@ class _ClearableSearchState extends State<ClearableSearch> {
   @override
   Widget build(BuildContext context) => TextField(
     controller: controller,
+    autofocus: widget.autofocus,
+    textInputAction: TextInputAction.search,
     onChanged: widget.onChanged,
     decoration: InputDecoration(
       hintText: widget.hint,

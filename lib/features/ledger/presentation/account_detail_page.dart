@@ -12,6 +12,7 @@ import '../domain/banks.dart';
 import 'accounts_page.dart';
 import 'balance_adjustment_form.dart';
 import 'entry_form.dart';
+import 'ledger_filters.dart';
 import 'account_actions.dart';
 import 'finance_page.dart';
 import 'investment_value_form.dart';
@@ -38,9 +39,10 @@ class _AccountDetailState extends ConsumerState<AccountDetailPage> {
       limit: limit,
     );
     return QueryView<AccountLedgerView>(
+      key: ValueKey(widget.id),
       value: ref.watch(accountLedgerProvider(query)),
       retry: () => ref.invalidate(accountLedgerProvider(query)),
-      builder: (view) {
+      builder: (view, refreshing) {
         final data = view.data;
         final account = data.accounts
             .where((a) => a.id == widget.id)
@@ -109,9 +111,9 @@ class _AccountDetailState extends ConsumerState<AccountDetailPage> {
               AccountActionsButton(account: account),
             ],
           ),
-          floatingActionButton: account.isArchived
+          bottomNavigationBar: account.isArchived
               ? null
-              : FloatingActionButton.extended(
+              : CreateAction(
                   onPressed: () => openForm(
                     context,
                     EntryForm(
@@ -140,28 +142,23 @@ class _AccountDetailState extends ConsumerState<AccountDetailPage> {
                           : null,
                     ),
                   ),
-                  icon: const Icon(Icons.add),
-                  label: Text(
-                    account.kind == '投资理财'
-                        ? '投资投入'
-                        : account.channel == '报销'
-                        ? '添加报销'
-                        : account.kind == '债务'
-                        ? '新增借贷'
-                        : '记一笔',
-                  ),
+                  label: account.kind == '投资理财'
+                      ? '投资投入'
+                      : account.channel == '报销'
+                      ? '添加报销'
+                      : account.kind == '债务'
+                      ? '新增借贷'
+                      : '记一笔',
                 ),
           body: ListView(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 80),
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
             children: [
               if (account.isArchived)
                 const Padding(
                   padding: EdgeInsets.only(bottom: 12),
                   child: Text('账户已归档'),
                 ),
-              Card(
-                borderOnForeground: false,
-                color: Theme.of(context).colorScheme.primaryContainer,
+              OverviewCard(
                 child: Padding(
                   padding: const EdgeInsets.all(12),
                   child: Column(
@@ -254,28 +251,12 @@ class _AccountDetailState extends ConsumerState<AccountDetailPage> {
                 ],
               ),
               if (!allDates)
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    IconButton(
-                      tooltip: '上个月',
-                      onPressed: () => setState(
-                        () => month = DateTime(month.year, month.month - 1),
-                      ),
-                      icon: const Icon(Icons.chevron_left),
-                    ),
-                    TextButton(
-                      onPressed: () => setState(() => month = DateTime.now()),
-                      child: Text(monthKey(month)),
-                    ),
-                    IconButton(
-                      tooltip: '下个月',
-                      onPressed: () => setState(
-                        () => month = DateTime(month.year, month.month + 1),
-                      ),
-                      icon: const Icon(Icons.chevron_right),
-                    ),
-                  ],
+                MonthSwitcher(
+                  month: month,
+                  onChanged: (value) => setState(() {
+                    month = value;
+                    limit = 100;
+                  }),
                 ),
               ClearableSearch(
                 value: search,
@@ -285,60 +266,67 @@ class _AccountDetailState extends ConsumerState<AccountDetailPage> {
                   limit = 100;
                 }),
               ),
-              DropdownButton<String>(
-                value: kind,
-                isExpanded: true,
-                onChanged: (v) => setState(() {
-                  kind = v!;
+              LedgerFilters(
+                kind: kind,
+                includeAdjustments: true,
+                onKind: (value) => setState(() {
+                  kind = value;
                   limit = 100;
                 }),
-                items: [
-                  const DropdownMenuItem(value: '', child: Text('全部记录类型')),
-                  for (final entryKind in EntryKind.values)
-                    DropdownMenuItem(
-                      value: entryKind.name,
-                      child: Text(entryKind.label),
-                    ),
-                  const DropdownMenuItem(
-                    value: 'adjustment',
-                    child: Text('余额调整'),
-                  ),
-                ],
               ),
-              ParameterRow([
-                '筛选结果 ${view.count} 笔',
-                '净变动 ${display(change, account.currency)}',
-              ]),
-              if (rows.isEmpty)
-                const EmptyState('暂无符合条件的记录', '更换月份、类型或关键词后重试。'),
-              for (final row in rows)
-                Card(
-                  borderOnForeground: false,
-                  child: ListTile(
-                    title: ParameterRow([
-                      row.label,
-                      '${row.delta > 0 ? '+' : ''}${display(row.delta, account.currency)}',
-                    ]),
-                    subtitle: Text(
-                      [
-                        row.date,
-                        description(row),
-                      ].where((part) => part.isNotEmpty).join('\n'),
-                    ),
-                    isThreeLine: description(row).isNotEmpty,
-                    trailing: row.entry == null
-                        ? const Icon(Icons.tune)
-                        : const Icon(Icons.chevron_right),
-                    onTap: row.entry == null
-                        ? null
-                        : () => openForm(context, EntryForm(entry: row.entry)),
+              if (kind.isNotEmpty || search.trim().isNotEmpty)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () => setState(() {
+                      kind = '';
+                      search = '';
+                      limit = 100;
+                    }),
+                    child: const Text('清除筛选'),
                   ),
                 ),
-              if (view.count > rows.length)
-                TextButton(
-                  onPressed: () => setState(() => limit += 100),
-                  child: const Text('显示更多记录'),
-                ),
+              if (refreshing && limit == 100)
+                const LinearProgressIndicator()
+              else ...[
+                ParameterRow([
+                  '筛选结果 ${view.count} 笔',
+                  '净变动 ${display(change, account.currency)}',
+                ]),
+                if (rows.isEmpty)
+                  const EmptyState('暂无符合条件的记录', '更换月份、类型或关键词后重试。'),
+                for (final row in rows)
+                  Card(
+                    borderOnForeground: false,
+                    child: ListTile(
+                      title: ParameterRow([
+                        row.label,
+                        '${!hidden && row.delta > 0 ? '+' : ''}${display(row.delta, account.currency)}',
+                      ]),
+                      subtitle: Text(
+                        [
+                          row.date,
+                          description(row),
+                        ].where((part) => part.isNotEmpty).join('\n'),
+                      ),
+                      isThreeLine: description(row).isNotEmpty,
+                      trailing: row.entry == null
+                          ? const Icon(Icons.tune)
+                          : const Icon(Icons.chevron_right),
+                      onTap: row.entry == null
+                          ? null
+                          : () =>
+                                openForm(context, EntryForm(entry: row.entry)),
+                    ),
+                  ),
+                if (refreshing)
+                  const LinearProgressIndicator()
+                else if (view.count > rows.length)
+                  TextButton(
+                    onPressed: () => setState(() => limit += 100),
+                    child: const Text('显示更多记录'),
+                  ),
+              ],
             ],
           ),
         );

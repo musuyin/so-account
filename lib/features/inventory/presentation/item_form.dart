@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../../app/category_reordering.dart';
 import '../../../app/providers/providers.dart';
 import '../../../app/widgets.dart';
+import '../../../app/currency_button.dart';
 import '../../../core/money/money.dart';
 import '../../../core/time/business_date.dart';
 import '../../../data/database/app_database.dart';
@@ -222,16 +223,16 @@ class _ItemFormState extends ConsumerState<ItemForm> {
                 if (value != null) setState(() => archivedOn = dateKey(value));
               },
             ),
-          DropdownButtonFormField<String>(
-            initialValue: currency,
-            decoration: const InputDecoration(labelText: '币种'),
-            items: currencies
-                .map((v) => DropdownMenuItem(value: v, child: Text(v)))
-                .toList(),
-            onChanged: (v) => setState(() {
-              currency = v!;
-              links.clear();
-            }),
+          CurrencyChoices(
+            value: currency,
+            showLabel: true,
+            onChanged: (code) {
+              if (code == currency) return;
+              setState(() {
+                currency = code;
+                links.clear();
+              });
+            },
           ),
           TextField(
             controller: price,

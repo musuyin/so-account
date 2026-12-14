@@ -3,6 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers/providers.dart';
 import '../../../app/widgets.dart';
+import '../../../core/time/business_date.dart';
+import '../../../core/money/money.dart';
+import '../../ledger/domain/entry_kind.dart';
 import '../../../data/database/app_database.dart';
 import '../../ledger/presentation/home_page.dart';
 
@@ -71,7 +74,9 @@ class _ReportRecordsPageState extends ConsumerState<ReportRecordsPage> {
       body: QueryView<HomeLedgerView>(
         value: ref.watch(reportRecordsProvider(q)),
         retry: () => ref.invalidate(reportRecordsProvider(q)),
-        builder: (view) {
+        builder: (view, refreshing) {
+          final last = parseDate(widget.end);
+          final until = dateKey(DateTime(last.year, last.month, last.day - 1));
           final groups = <String, List<Entry>>{};
           for (final entry in view.data.entries) {
             (groups[entry.date] ??= []).add(entry);
@@ -79,8 +84,38 @@ class _ReportRecordsPageState extends ConsumerState<ReportRecordsPage> {
           return ListView(
             padding: const EdgeInsets.all(12),
             children: [
-              ParameterText('${widget.start} 至 ${widget.end}（不含结束日）'),
-              ParameterText('共 ${view.count} 笔'),
+              OverviewCard(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        widget.start == until
+                            ? until
+                            : '${widget.start} 至 $until',
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 4,
+                        children: [
+                          Text('共 ${view.count} 笔'),
+                          for (final kind in [
+                            EntryKind.expense,
+                            EntryKind.income,
+                          ])
+                            if (widget.kind == null || widget.kind == kind.name)
+                              Text(
+                                '${kind.label} ${decimalMoney(view.matchingTotal(kind), widget.currency)}',
+                                style: Theme.of(context).textTheme.titleSmall,
+                              ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
               if (groups.isEmpty)
                 const EmptyState('没有匹配的账目', '可返回统计选择其他日期或分类。'),
               for (final group in groups.entries)
@@ -91,8 +126,13 @@ class _ReportRecordsPageState extends ConsumerState<ReportRecordsPage> {
                   totals: view.filteredDaily[group.key] ?? {},
                   currency: widget.currency,
                   filtered: true,
+                  partial:
+                      view.count > view.data.entries.length &&
+                      group.key == view.data.entries.last.date,
                 ),
-              if (view.count > view.data.entries.length)
+              if (refreshing)
+                const LinearProgressIndicator()
+              else if (view.count > view.data.entries.length)
                 TextButton(
                   onPressed: () => setState(() => limit += 100),
                   child: const Text('显示更多记录'),

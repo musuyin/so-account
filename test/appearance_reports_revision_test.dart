@@ -123,6 +123,7 @@ void main() {
                         daily: const {
                           '2024-02-01': {'income': 800, 'expense': 999999},
                           '2024-02-02': {'expense': 68050},
+                          '2024-02-04': {'expense': 999999999999},
                           '2024-02-03': {
                             'expense': 10000000,
                             'income': 10000000,
@@ -158,6 +159,21 @@ void main() {
               find.byKey(const ValueKey('calendar-2024-02-01')),
             );
             expect(cell.properties.label, contains('支出 9999.99'));
+            expect(cell.properties.onTap, isA<VoidCallback>());
+            if (width == 390 && scale == 1) {
+              final first = find.byKey(const ValueKey('calendar-2024-02-01'));
+              expect(
+                find.descendant(
+                  of: find.byKey(const ValueKey('calendar-2024-02-04')),
+                  matching: find.text('-'),
+                ),
+                findsOneWidget,
+              );
+              expect(
+                find.descendant(of: first, matching: find.text('+8.00')),
+                findsOneWidget,
+              );
+            }
             if ((width == 320 && (scale == 2 || scale == 1.3)) ||
                 (width == 390 && scale == 1)) {
               await helper.capture(

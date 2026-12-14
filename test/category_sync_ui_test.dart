@@ -263,7 +263,7 @@ void main() {
                 .reorderCategories('expense', before.reversed.toList()),
       );
       await flow.settle(t);
-      final filter = find.widgetWithText(Chip, '全部分类');
+      final filter = find.byKey(const ValueKey('filter-categories'));
       await t.scrollUntilVisible(
         filter,
         200,
@@ -273,9 +273,13 @@ void main() {
       await t.tap(filter);
       await t.pumpAndSettle();
       final choices = t
-          .widgetList<PopupMenuItem<String>>(find.byType(PopupMenuItem<String>))
-          .where((item) => before.contains(item.value))
-          .map((item) => item.value);
+          .widgetList<SizedBox>(find.byType(SizedBox))
+          .map((box) => box.key)
+          .whereType<ValueKey<String>>()
+          .map((key) => key.value)
+          .where((key) => key.startsWith('filter-category-'))
+          .map((key) => key.substring('filter-category-'.length))
+          .where(before.contains);
       expect(choices, before.reversed);
       await t.pumpWidget(const SizedBox.shrink());
       await t.pump(const Duration(milliseconds: 1));

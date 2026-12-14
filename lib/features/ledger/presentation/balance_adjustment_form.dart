@@ -34,7 +34,11 @@ class _BalanceAdjustmentState extends ConsumerState<BalanceAdjustmentForm> {
   }
 
   @override
-  Widget build(BuildContext context) => DataView(
+  Widget build(BuildContext context) => ref.watch(assetAmountsHiddenProvider)
+      ? const HiddenAssetForm()
+      : buildVisibleForm(context);
+
+  Widget buildVisibleForm(BuildContext context) => DataView(
     builder: (data) {
       final history =
           data.adjustments

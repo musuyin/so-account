@@ -265,7 +265,10 @@ void main() {
         );
         await t.tap(find.text('新增'));
         await settle(t);
-        expect(find.byType(DropdownButtonFormField<String>), findsOneWidget);
+        expect(
+          t.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'USD')).selected,
+          isTrue,
+        );
         for (final kind in accountKinds) {
           expect(find.text(accountKindLabel(kind)), findsOneWidget);
         }
@@ -427,9 +430,7 @@ void main() {
       await settle(t);
       await t.tap(key('account-type-资金账户-现金'));
       await t.pumpAndSettle();
-      await t.tap(find.byType(DropdownButtonFormField<String>));
-      await t.pumpAndSettle();
-      await t.tap(find.text('JPY').last);
+      await t.tap(find.widgetWithText(ChoiceChip, 'JPY'));
       await t.pumpAndSettle();
       await show(t, field('账户名称'));
       await t.enterText(field('账户名称'), '日元零钱');
@@ -476,15 +477,10 @@ void main() {
         );
         await t.tap(find.text('编辑'));
         await settle(t);
-        await show(t, find.byType(DropdownButtonFormField<String>));
-        expect(
-          t
-              .widget<DropdownButtonFormField<String>>(
-                find.byType(DropdownButtonFormField<String>),
-              )
-              .onChanged,
-          isNull,
-        );
+        await show(t, key('account-currency-${account.currency}'));
+        expect(find.text('币种 ${account.currency}'), findsOneWidget);
+        expect(find.widgetWithText(ChoiceChip, 'JPY'), findsNothing);
+        expect(find.text('已有流水或余额调整，币种不可更改'), findsOneWidget);
         await show(t, find.text('更换'));
         await t.tap(find.text('更换'));
         await t.pumpAndSettle();

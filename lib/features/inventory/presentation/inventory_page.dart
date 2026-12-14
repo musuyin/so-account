@@ -6,8 +6,10 @@ import '../../goals/presentation/goals_page.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/currency_button.dart';
 import '../../../app/providers/providers.dart';
 import '../../../app/widgets.dart';
+import '../../../app/theme/app_typography.dart';
 import '../../../core/money/money.dart';
 import '../../../core/time/business_date.dart';
 import '../../../data/database/app_database.dart';
@@ -72,12 +74,10 @@ class _InventoryPageState extends ConsumerState<InventoryPage> {
               openForm(context, GoalsPage(initialCurrency: currency)),
           icon: const Icon(Icons.savings_outlined),
         ),
-        DropdownButton(
+        CurrencyButton(
+          key: const ValueKey('inventory-currency'),
           value: currency,
-          items: currencies
-              .map((v) => DropdownMenuItem(value: v, child: Text(v)))
-              .toList(),
-          onChanged: (v) => setState(() => currency = v!),
+          onChanged: (v) => setState(() => currency = v),
         ),
       ],
     ),
@@ -110,41 +110,62 @@ class _InventoryPageState extends ConsumerState<InventoryPage> {
                 },
               );
         final total = all.fold<int>(0, (s, i) => s + (i.price ?? 0));
-        final costs = all
-            .map(
-              (i) => dailyCost(
-                i.price,
-                i.purchasedOn,
-                i.archivedOn,
-                DateTime.now(),
-              ),
-            )
-            .whereType<double>()
-            .toList();
+        final today = DateTime.now();
+        final costs = {
+          for (final item in all)
+            item.id: dailyCost(
+              item.price,
+              item.purchasedOn,
+              item.archivedOn,
+              today,
+            ),
+        };
+        final recorded = costs.values.whereType<double>();
+        final filters = [
+          if (useType.isNotEmpty) useType == 'durable' ? '长期使用物' : '消耗品',
+          if (status != 'all') itemStatuses[status]!,
+          ...selectedCategories,
+        ];
+        final filtering = filters.isNotEmpty || search.trim().isNotEmpty;
+        final missing = all.where((i) => i.price == null).length;
         final factor = currency == 'JPY' ? 1 : 100;
         return ListView(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 80),
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
           children: [
-            Card(
-              borderOnForeground: false,
+            OverviewCard(
               child: Padding(
                 padding: const EdgeInsets.all(12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('物品总值'),
-                    Text(
-                      decimalMoney(total, currency),
-                      style: Theme.of(context).textTheme.headlineSmall,
+                    MoneySummary(
+                      values: [
+                        (
+                          label: '物品总值',
+                          amount: decimalMoney(total, currency),
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                        (
+                          label: '日均',
+                          amount:
+                              (recorded.fold<double>(0, (s, c) => s + c) /
+                                      factor)
+                                  .toStringAsFixed(2),
+                          color: null,
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      '日均 ${(costs.fold<double>(0, (s, c) => s + c) / factor).toStringAsFixed(2)}',
-                    ),
-                    ParameterText(
-                      '${all.length} 件 · ${all.where((i) => i.price == null).length} 件价格未记录 · ${all.length - costs.length} 件未计算日均',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
+                    if (missing > 0 || recorded.length != all.length) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        [
+                          if (missing > 0) '$missing 件价格未记录',
+                          if (recorded.length != all.length)
+                            '${all.length - recorded.length} 件未计算日均',
+                        ].join(' · '),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -155,72 +176,31 @@ class _InventoryPageState extends ConsumerState<InventoryPage> {
               hint: '搜索名称、种类或备注',
               onChanged: (value) => setState(() => search = value),
             ),
+            SortOptions(
+              key: const ValueKey('inventory-sort'),
+              value: sort,
+              options: inventorySortOptions,
+              onChanged: savingSort ? null : applySort,
+            ),
             Wrap(
-              spacing: 12,
+              spacing: 8,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(
                   '${items.length} 件物品',
-                  style: Theme.of(context).textTheme.labelLarge,
+                  style: Theme.of(context).textTheme.titleSmall,
                 ),
-                DropdownButton<String>(
-                  key: const ValueKey('inventory-sort'),
-                  value: sort,
-                  itemHeight: null,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  selectedItemBuilder: (context) => [
-                    for (final label in inventorySortOptions.values)
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          minHeight: kMinInteractiveDimension,
-                        ),
-                        child: Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: Text('排序：$label'),
-                        ),
-                      ),
-                  ],
-                  items: [
-                    for (final option in inventorySortOptions.entries)
-                      DropdownMenuItem(
-                        value: option.key,
-                        child: Text(option.value),
-                      ),
-                  ],
-                  onChanged: savingSort
-                      ? null
-                      : (value) {
-                          if (value != null && value != sort) applySort(value);
-                        },
-                ),
-              ],
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: ParameterText(
-                    [
-                      if (useType.isNotEmpty)
-                        useType == 'durable' ? '长期使用物' : '消耗品',
-                      if (status != 'all')
-                        {
-                          'active': '使用中',
-                          'unused': '未使用',
-                          'completed': '使用完',
-                        }[status]!,
-                      ...selectedCategories,
-                    ].join(' · '),
+                if (filtering && items.isNotEmpty)
+                  Text(
+                    '合计 ${decimalMoney(items.fold<int>(0, (s, i) => s + (i.price ?? 0)), currency)}',
                   ),
-                ),
                 TextButton.icon(
                   onPressed: () =>
                       setState(() => filtersExpanded = !filtersExpanded),
                   icon: Icon(filtersExpanded ? Icons.expand_less : Icons.tune),
                   label: Text(filtersExpanded ? '收起筛选' : '展开筛选'),
                 ),
-                if (useType.isNotEmpty ||
-                    status != 'all' ||
-                    selectedCategories.isNotEmpty)
+                if (filters.isNotEmpty)
                   IconButton(
                     tooltip: '清除物品筛选',
                     icon: const Icon(Icons.filter_alt_off_outlined),
@@ -232,6 +212,11 @@ class _InventoryPageState extends ConsumerState<InventoryPage> {
                   ),
               ],
             ),
+            if (!filtersExpanded && filters.isNotEmpty)
+              Text(
+                filters.join(' · '),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
             if (filtersExpanded) ...[
               Wrap(
                 spacing: 6,
@@ -314,10 +299,13 @@ class _InventoryPageState extends ConsumerState<InventoryPage> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  subtitle: ParameterText(
-                    maxLines: 3,
+                  subtitle: Text(
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                    maxLines: 5,
                     overflow: TextOverflow.ellipsis,
-                    '${itemTags(item.category).join('、')} · ${item.useType == 'durable' ? '长期使用物' : '消耗品'} · ${itemStatuses[item.status]}${item.quantity == null ? '' : ' · ${item.quantity}${item.unit ?? ''}'}\n${item.price == null ? '价格未记录' : decimalMoney(item.price!, currency)}${dailyCost(item.price, item.purchasedOn, item.archivedOn, DateTime.now()) == null ? '' : ' · 日均 ${(dailyCost(item.price, item.purchasedOn, item.archivedOn, DateTime.now())! / factor).toStringAsFixed(2)}'}',
+                    '${itemTags(item.category).join('、')} · ${item.useType == 'durable' ? '长期使用物' : '消耗品'} · ${itemStatuses[item.status]}${item.quantity == null ? '' : ' · ${item.quantity}${item.unit ?? ''}'}\n${item.price == null ? '价格未记录' : decimalMoney(item.price!, currency)}${costs[item.id] == null ? '' : ' · 日均 ${(costs[item.id]! / factor).toStringAsFixed(2)}'}',
                   ),
                   onTap: () => openForm(context, ItemForm(item: item)),
                   trailing: PopupMenuButton<String>(
@@ -378,10 +366,9 @@ class _InventoryPageState extends ConsumerState<InventoryPage> {
         );
       },
     ),
-    floatingActionButton: FloatingActionButton.extended(
+    bottomNavigationBar: CreateAction(
       onPressed: () => openForm(context, ItemForm(initialCurrency: currency)),
-      icon: const Icon(Icons.add),
-      label: const Text('记录物品'),
+      label: '记录物品',
     ),
   );
 }
