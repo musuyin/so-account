@@ -36,7 +36,7 @@ Flutter + Dart 的个人记账与物品管理应用，Android / iOS 共享代码
 
 ## 验证状态
 
-开发分支的交互变化、渲染截图和验证范围见[记账与查账体验改进](docs/engineering/ledger-experience.md)。
+v2.3.0（2026-12-14）已发布。新增快速选月、组合筛选合计与再记一笔，完善跨页金额隐私。CI 通过 410 项 Flutter 测试、17 项工具测试和双平台构建。见[交互截图与发布验证](docs/engineering/ledger-experience.md)和[更新说明](docs/releases/v2.3.0.md)。
 
 v2.2.3（2026-11-12）已发布：统一心愿与攒钱目标，记账键盘根据算式切换等号和保存。本地 401 项 Flutter 测试通过（Windows 跳过 1 项），CI 402 项测试、17 项工具测试、Android/iOS 构建通过；20 个公开附件、正式签名及 v2.1.3 ARM64 增量还原已核验。见 [验证记录](docs/engineering/validation-v2.2.3.md)及[更新说明](docs/releases/v2.2.3.md)。
 

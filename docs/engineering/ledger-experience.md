@@ -1,6 +1,6 @@
 # 记账与查账体验改进
 
-2026 年 12 月 14 日 · 开发分支 `codex/ledger-experience`
+2026 年 12 月 14 日 · v2.3.0+33 · 发布提交 `746ef75`
 
 ## 从账本找到一笔支出
 
@@ -40,4 +40,11 @@
 
 Windows 上静态分析通过，Flutter 测试通过 409 项。另有 1 项符号链接保护测试因 Windows 权限要求跳过。Python 工具测试通过 17 项。
 
-Android 调试构建通过。另用相同 Dart 源码制作本地“素帐预览”调试包，应用标识为 `dev.soaccount.so_account.preview`，和正式版分别存储数据。两个安装包均已通过 APK 签名与文件完整性检查，确认包含 ARM64、32 位 ARM 和 x64 的 Flutter 引擎及 SQLite 库。尚未进行 iOS 构建和真机验收。
+Android 调试构建通过。另用相同 Dart 源码制作本地“素帐预览”调试包，应用标识为 `dev.soaccount.so_account.preview`，和正式版分别存储数据。两个安装包均已通过 APK 签名与文件完整性检查，确认包含 ARM64、32 位 ARM 和 x64 的 Flutter 引擎及 SQLite 库。
+
+## 正式发布验证
+
+- [移动端检查](https://github.com/musuyin/so-account/actions/runs/49281521373)通过，包括 410 项 Flutter 测试、17 项 Python 工具测试、数据库生成一致性、Android 构建和 iOS 模拟器构建。
+- [发布工作流](https://github.com/musuyin/so-account/actions/runs/49281521420)已生成并验证通用包、三种架构包与增量更新。[v2.3.0](https://github.com/musuyin/so-account/releases/tag/v2.3.0) 发布时为最新正式版，20 个附件已核对。
+- 公开 ARM64 包的应用标识为 `dev.soaccount.so_account`，版本号从 32 升至 33，签名证书与 v2.2.3 一致。用上一版 ARM64 包和公开补丁还原出的 APK 与公开整包逐字节一致，SHA-256 为 `ffe1e284ab337d361ffbcae2e217d660305a220037d2ed9abcb17a325de33153`。
+- 尚未在真机上验证覆盖安装与升级后的账本保留情况。
