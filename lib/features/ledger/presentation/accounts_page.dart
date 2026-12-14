@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/currency_button.dart';
 import '../../../app/providers/providers.dart';
 import '../../../app/widgets.dart';
 import '../../../app/theme/app_typography.dart';
@@ -32,6 +33,8 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
   final collapsed = <String>{};
   List<String>? pendingOrder;
   bool ordering = false;
+  bool searching = false;
+  String search = '';
   String number(int value) => hidden ? '••••' : decimalMoney(value, currency);
   Widget amount(BuildContext context, int value, {TextStyle? style}) => Tooltip(
     message: hidden ? '金额已隐藏' : decimalMoney(value, currency),
@@ -55,19 +58,20 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
               openForm(context, GoalsPage(initialCurrency: currency)),
         ),
         IconButton(
-          tooltip: '新增账户',
-          icon: const Icon(Icons.add),
-          onPressed: () =>
-              openForm(context, AccountForm(initialCurrency: currency)),
+          tooltip: searching ? '关闭账户搜索' : '搜索账户',
+          icon: Icon(searching ? Icons.close : Icons.search),
+          onPressed: () => setState(() {
+            searching = !searching;
+            search = '';
+          }),
         ),
-        DropdownButton<String>(
+        CurrencyButton(
           key: const ValueKey('asset-currency'),
           value: currency,
-          items: [
-            for (final value in currencies)
-              DropdownMenuItem(value: value, child: Text(value)),
-          ],
-          onChanged: (value) => setState(() => currency = value!),
+          onChanged: (v) => setState(() {
+            currency = v;
+            search = '';
+          }),
         ),
       ],
     ),
@@ -107,6 +111,52 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
             ranks[b.id] ?? order.length + original[b.id]!,
           ),
         );
+        if (searching) {
+          final term = search.trim().toLowerCase();
+          final matches = accounts
+              .where(
+                (a) => [
+                  a.name,
+                  accountKindLabel(a.kind),
+                  a.channel,
+                  a.customChannel,
+                  bankLabels[a.bank] ?? '',
+                ].any((text) => text.toLowerCase().contains(term)),
+              )
+              .toList();
+          return ListView(
+            key: const ValueKey('account-results'),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+            children: [
+              ClearableSearch(
+                autofocus: true,
+                value: search,
+                hint: '搜索账户、银行或渠道',
+                onChanged: (value) => setState(() => search = value),
+              ),
+              const SizedBox(height: 8),
+              if (matches.isEmpty) const EmptyState('没有匹配的账户', '试试其他名称或切换币种。'),
+              for (final a in matches)
+                Card(
+                  child: ListTile(
+                    leading: AccountAvatar(account: a, radius: 17),
+                    title: Text(a.name),
+                    subtitle: Text(
+                      [
+                        accountKindLabel(a.kind),
+                        if (a.bank.isNotEmpty) bankLabels[a.bank] ?? '其他银行',
+                        a.channel == '自定义' ? a.customChannel : a.channel,
+                      ].join(' · '),
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => openForm(context, AccountDetailPage(id: a.id)),
+                  ),
+                ),
+            ],
+          );
+        }
+
         Future<void> reorder(String kind, int from, int to) async {
           if (ordering) return;
           final group = accounts
@@ -211,21 +261,21 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
           ),
         );
         return ListView(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 80),
+          key: const PageStorageKey('accounts-overview'),
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
           children: [
-            Card(
+            OverviewCard(
               key: const ValueKey('asset-overview'),
-              borderOnForeground: false,
               child: Padding(
-                padding: const EdgeInsets.all(14),
+                padding: const EdgeInsets.fromLTRB(16, 2, 12, 14),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
                         Text(
-                          '资产总览',
-                          style: Theme.of(context).textTheme.labelMedium,
+                          '净资产',
+                          style: Theme.of(context).textTheme.titleSmall,
                         ),
                         const Spacer(),
                         IconButton(
@@ -245,77 +295,33 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
                         ),
                       ],
                     ),
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        final large =
-                            constraints.maxWidth < 520 ||
-                            MediaQuery.textScalerOf(context).scale(14) > 18;
-                        final net = Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '净资产',
-                              style: Theme.of(context).textTheme.labelMedium,
-                            ),
-                            const SizedBox(height: 3),
-                            Align(
-                              alignment: Alignment.centerLeft,
-                              child: amount(
-                                context,
-                                totals.net,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .headlineMedium
-                                    ?.copyWith(
-                                      fontSize: 21,
-                                      fontWeight: FontWeight.w700,
-                                      color: totals.net < 0
-                                          ? colors.error
-                                          : colors.primary,
-                                    ),
-                              ),
-                            ),
-                          ],
-                        );
-                        final details = Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                const Text('总资产'),
-                                const SizedBox(width: 10),
-                                Expanded(child: amount(context, totals.assets)),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                const Text('总负债'),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: amount(context, totals.liabilities),
-                                ),
-                              ],
-                            ),
-                          ],
-                        );
-                        return large
-                            ? Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  net,
-                                  const SizedBox(height: 12),
-                                  details,
-                                ],
-                              )
-                            : Row(
-                                children: [
-                                  Expanded(flex: 5, child: net),
-                                  const SizedBox(width: 18),
-                                  Expanded(flex: 4, child: details),
-                                ],
-                              );
-                      },
+                    amount(
+                      context,
+                      totals.net,
+                      style: AppTypography.summary.copyWith(
+                        fontSize: 27,
+                        height: 1.1,
+                        fontWeight: FontWeight.w700,
+                        color: !hidden && totals.net < 0
+                            ? colors.error
+                            : colors.primary,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    MoneySummary(
+                      amountStyle: AppTypography.amount,
+                      values: [
+                        (
+                          label: '总资产',
+                          amount: number(totals.assets),
+                          color: null,
+                        ),
+                        (
+                          label: '总负债',
+                          amount: number(totals.liabilities),
+                          color: null,
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -340,7 +346,10 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
                     '债务',
                     [('待收', receivable), ('待还', payable)],
                     Icons.people_outline,
-                    onTap: () => openForm(context, const PeopleDebtsPage()),
+                    onTap: () => openForm(
+                      context,
+                      PeopleDebtsPage(initialCurrency: currency),
+                    ),
                   ),
                   const SizedBox(width: 6),
                   mini(
@@ -428,41 +437,35 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
                                     account: account,
                                     radius: 17,
                                   ),
-                                  title: Row(
+                                  title: OverflowBar(
+                                    alignment: MainAxisAlignment.spaceBetween,
+                                    overflowAlignment: OverflowBarAlignment.end,
+                                    spacing: 8,
                                     children: [
-                                      Expanded(
-                                        child: Text(
-                                          account.name,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
+                                      Text(
+                                        account.name,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
                                       ),
-                                      const SizedBox(width: 8),
-                                      Flexible(
-                                        fit: FlexFit.tight,
-                                        child: amount(
-                                          context,
-                                          balance(account),
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .titleMedium
-                                              ?.copyWith(
-                                                color:
-                                                    assetBalance(
-                                                          account.channel,
-                                                          balance(account),
-                                                        ) <
-                                                        0
-                                                    ? colors.error
-                                                    : assetBalance(
-                                                            account.channel,
-                                                            balance(account),
-                                                          ) >
-                                                          0
-                                                    ? colors.primary
-                                                    : colors.onSurfaceVariant,
-                                              ),
-                                        ),
+                                      amount(
+                                        context,
+                                        balance(account),
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleMedium
+                                            ?.copyWith(
+                                              color: hidden
+                                                  ? colors.onSurfaceVariant
+                                                  : switch (assetBalance(
+                                                      account.channel,
+                                                      balance(account),
+                                                    )) {
+                                                      < 0 => colors.error,
+                                                      > 0 => colors.primary,
+                                                      _ =>
+                                                        colors.onSurfaceVariant,
+                                                    },
+                                            ),
                                       ),
                                     ],
                                   ),
@@ -535,11 +538,10 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
         );
       },
     ),
-    floatingActionButton: FloatingActionButton.extended(
+    bottomNavigationBar: CreateAction(
       onPressed: () =>
           openForm(context, AccountForm(initialCurrency: currency)),
-      icon: const Icon(Icons.add),
-      label: const Text('添加账户'),
+      label: '添加账户',
     ),
   );
 }
@@ -602,14 +604,14 @@ class _AccountFormState extends ConsumerState<AccountForm> {
     final id = widget.account?.id;
     final data = ref.watch(snapshotProvider).value;
     return id != null &&
-        ((data?.entries.any(
-                  (e) =>
-                      e.accountId == id ||
-                      e.targetAccountId == id ||
-                      e.debtAccountId == id,
-                ) ??
-                false) ||
-            (data?.adjustments.any((a) => a.accountId == id) ?? false));
+        (data == null ||
+            data.entries.any(
+              (e) =>
+                  e.accountId == id ||
+                  e.targetAccountId == id ||
+                  e.debtAccountId == id,
+            ) ||
+            data.adjustments.any((a) => a.accountId == id));
   }
 
   void selectType(String value, String selectedChannel) => setState(() {
@@ -644,7 +646,12 @@ class _AccountFormState extends ConsumerState<AccountForm> {
   }
 
   @override
-  Widget build(BuildContext context) => FormFrame(
+  Widget build(BuildContext context) =>
+      widget.account != null && ref.watch(assetAmountsHiddenProvider)
+      ? const HiddenAssetForm()
+      : buildVisibleForm(context);
+
+  Widget buildVisibleForm(BuildContext context) => FormFrame(
     title: widget.account == null ? '添加账户' : '编辑账户',
     saving: saving,
     onSave: () async {
@@ -681,23 +688,27 @@ class _AccountFormState extends ConsumerState<AccountForm> {
       }
     },
     children: [
-      DropdownButtonFormField<String>(
-        key: ValueKey('account-currency-$currency'),
-        initialValue: currency,
-        decoration: const InputDecoration(labelText: '币种'),
-        items: [
-          for (final value in currencies)
-            DropdownMenuItem(value: value, child: Text(value)),
-        ],
-        onChanged: balanceLocked
-            ? null
-            : (value) => setState(() {
-                if (opening.text == '0' || opening.text == '0.00') {
-                  opening.text = decimalMoney(0, value!);
-                }
-                currency = value!;
-              }),
-      ),
+      if (balanceLocked)
+        ListTile(
+          key: ValueKey('account-currency-$currency'),
+          leading: const Icon(Icons.lock_outline),
+          title: Text('币种 $currency'),
+          subtitle: const Text('已有流水或余额调整，币种不可更改'),
+        )
+      else
+        CurrencyChoices(
+          key: ValueKey('account-currency-$currency'),
+          value: currency,
+          showLabel: true,
+          onChanged: saving
+              ? null
+              : (code) => setState(() {
+                  if (opening.text == '0' || opening.text == '0.00') {
+                    opening.text = decimalMoney(0, code);
+                  }
+                  currency = code;
+                }),
+        ),
       if (widget.importContext != null)
         Card(
           borderOnForeground: false,

@@ -21,18 +21,19 @@ final routerProvider = Provider((ref) {
     initialLocation: '/',
     routes: [
       GoRoute(path: '/goals', builder: (_, _) => const GoalsPage()),
-      ShellRoute(
-        builder: (context, state, child) =>
-            AppShell(path: state.uri.path, child: child),
-        routes: [
-          GoRoute(path: '/', builder: (_, _) => const HomePage()),
-          GoRoute(path: '/accounts', builder: (_, _) => const AccountsPage()),
-          GoRoute(path: '/items', builder: (_, _) => const InventoryPage()),
-          GoRoute(
-            path: '/statistics',
-            builder: (_, _) => const StatisticsPage(),
-          ),
-          GoRoute(path: '/settings', builder: (_, _) => const SettingsPage()),
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, shell) => AppShell(shell: shell),
+        branches: [
+          for (final (path, page) in const <(String, Widget)>[
+            ('/', HomePage()),
+            ('/accounts', AccountsPage()),
+            ('/items', InventoryPage()),
+            ('/statistics', StatisticsPage()),
+            ('/settings', SettingsPage()),
+          ])
+            StatefulShellBranch(
+              routes: [GoRoute(path: path, builder: (_, _) => page)],
+            ),
         ],
       ),
     ],
@@ -114,23 +115,24 @@ class SoAccountApp extends ConsumerWidget {
 }
 
 class AppShell extends StatelessWidget {
-  const AppShell({super.key, required this.path, required this.child});
-  final String path;
-  final Widget child;
-  static const paths = ['/', '/accounts', '/items', '/statistics', '/settings'];
+  const AppShell({super.key, required this.shell});
+  final StatefulNavigationShell shell;
   @override
   Widget build(BuildContext context) => Scaffold(
     body: SafeArea(
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 900),
-          child: UpdateNotice(child: child),
+          child: UpdateNotice(child: shell),
         ),
       ),
     ),
     bottomNavigationBar: NavigationBar(
-      selectedIndex: paths.indexOf(path).clamp(0, 4),
-      onDestinationSelected: (index) => context.go(paths[index]),
+      selectedIndex: shell.currentIndex,
+      onDestinationSelected: (index) {
+        FocusManager.instance.primaryFocus?.unfocus();
+        shell.goBranch(index);
+      },
       destinations: const [
         NavigationDestination(
           icon: Icon(Icons.calendar_month_outlined),

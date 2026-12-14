@@ -61,7 +61,7 @@ void main() {
           await tester.pumpAndSettle();
           await tester.tap(cash);
           await tester.pumpAndSettle();
-          final currency = find.byType(DropdownButtonFormField<String>);
+          final currency = find.widgetWithText(ChoiceChip, 'CNY');
           await tester.scrollUntilVisible(
             currency,
             -250,
@@ -75,8 +75,7 @@ void main() {
           await tester.pumpAndSettle();
           await tester.tap(currency);
           await tester.pumpAndSettle();
-          await tester.tap(find.text('CNY').last);
-          await tester.pumpAndSettle();
+          expect(tester.widget<ChoiceChip>(currency).selected, isTrue);
           final opening = find.byWidgetPredicate(
             (w) => w is TextField && w.decoration?.labelText == '初始余额',
           );

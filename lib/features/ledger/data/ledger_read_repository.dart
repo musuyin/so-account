@@ -38,6 +38,11 @@ class HomeLedgerView {
   final Map<String, Map<String, int>> filteredDaily;
   final Map<String, int> totals;
   final int count, monthCount;
+
+  int matchingTotal(EntryKind kind) => filteredDaily.values.fold<int>(
+    0,
+    (sum, day) => sum + (day[kind.name] ?? 0),
+  );
 }
 
 class AccountLedgerView {
@@ -115,8 +120,7 @@ class LedgerReadRepository {
     final end =
         rangeEnd ??
         DateTime(date.year, date.month + 1).toIso8601String().substring(0, 10);
-    const join =
-        'FROM entries e JOIN accounts a ON a.id=e.account_id LEFT JOIN categories c ON c.id=e.category_id';
+    const source = 'FROM entries e JOIN accounts a ON a.id=e.account_id';
     final monthWhere =
         'a.currency=? AND e.date>=? AND e.date<?${rangeStart == null ? '' : " AND e.kind IN ('income','expense')"}';
     final base = <Variable>[
@@ -126,7 +130,7 @@ class LedgerReadRepository {
     ];
     final dailyRows = await db
         .customSelect(
-          'SELECT e.date, e.kind, SUM(e.amount) AS amount, COUNT(*) AS n $join WHERE $monthWhere GROUP BY e.date,e.kind',
+          'SELECT e.date, e.kind, SUM(e.amount) AS amount, COUNT(*) AS n $source WHERE $monthWhere GROUP BY e.date,e.kind',
           variables: base,
         )
         .get();
@@ -152,26 +156,29 @@ class LedgerReadRepository {
         variables.add(Variable(filter.$1!));
       }
     }
-    if (q.search.isNotEmpty) {
-      where += " AND instr(lower(e.note || ' ' || e.counterparty || ' ' || COALESCE(c.name,'往来') || ' ' || a.name),lower(?))>0";
-      variables.add(Variable(q.search.trim()));
+    var join = source;
+    final search = q.search.trim();
+    if (search.isNotEmpty) {
+      join +=
+          ' LEFT JOIN categories c ON c.id=e.category_id'
+          ' LEFT JOIN accounts dst ON dst.id=e.target_account_id'
+          ' LEFT JOIN accounts debt ON debt.id=e.debt_account_id';
+      where += " AND instr(lower(e.note || ' ' || e.counterparty || ' ' || COALESCE(c.name,'往来') || ' ' || a.name || ' ' || COALESCE(dst.name,'') || ' ' || COALESCE(debt.name,'')),lower(?))>0";
+      variables.add(Variable(search));
     }
-    final count =
-        (await db
-                .customSelect(
-                  'SELECT COUNT(*) AS n $join WHERE $where',
-                  variables: variables,
-                )
-                .getSingle())
-            .read<int>('n');
-    final matchingDays = await db
-        .customSelect(
-          'SELECT e.date,e.kind,SUM(e.amount) AS amount $join WHERE $where GROUP BY e.date,e.kind',
-          variables: variables,
-        )
-        .get();
+    // One grouped read supplies both count and sums before pagination.
+    final matchingDays = where == monthWhere
+        ? dailyRows
+        : await db
+              .customSelect(
+                'SELECT e.date,e.kind,SUM(e.amount) AS amount, COUNT(*) AS n $join WHERE $where GROUP BY e.date,e.kind',
+                variables: variables,
+              )
+              .get();
+    var count = 0;
     final filteredDaily = <String, Map<String, int>>{};
     for (final row in matchingDays) {
+      count += row.read<int>('n');
       (filteredDaily[row.read<String>('date')] ??= {})[row.read<String>(
         'kind',
       )] = row.read<int>(

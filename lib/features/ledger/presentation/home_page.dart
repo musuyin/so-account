@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/currency_button.dart';
 import '../../../app/providers/providers.dart';
 import '../../../app/widgets.dart';
 import '../../../app/theme/app_typography.dart';
@@ -12,6 +13,7 @@ import '../domain/entry_kind.dart';
 import 'entry_form.dart';
 import 'calendar_heatmap.dart';
 import 'category_icons.dart';
+import 'ledger_filters.dart';
 
 class HomePage extends ConsumerStatefulWidget {
   const HomePage({super.key});
@@ -35,54 +37,53 @@ class _HomePageState extends ConsumerState<HomePage> {
     search: search,
     limit: limit,
   );
-  @override
-  void setState(VoidCallback fn) {
-    final previous = query;
-    super.setState(() {
-      fn();
-      final current = query;
-      if (previous.month != current.month ||
-          previous.currency != current.currency ||
-          previous.day != current.day ||
-          previous.kind != current.kind ||
-          previous.category != current.category ||
-          previous.search != current.search) {
-        limit = 100;
-      }
-    });
-  }
-
-  void moveMonth(int delta) => setState(() {
-    month = DateTime(month.year, month.month + delta);
-    day = null;
+  void updateFilters(VoidCallback change) => setState(() {
+    change();
+    limit = 100;
   });
+
+  void clearFilters() => updateFilters(() {
+    day = null;
+    kind = null;
+    category = null;
+    search = '';
+  });
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: const Text('素帐'),
       actions: [
+        IconButton(
+          tooltip: calendarExpanded ? '收起月历' : '展开月历',
+          onPressed: () => setState(() => calendarExpanded = !calendarExpanded),
+          icon: Icon(
+            calendarExpanded
+                ? Icons.unfold_less
+                : Icons.calendar_month_outlined,
+          ),
+        ),
         TextButton(
-          onPressed: () => setState(() {
+          onPressed: () => updateFilters(() {
             month = DateTime(DateTime.now().year, DateTime.now().month);
             day = dateKey(DateTime.now());
           }),
           child: const Text('今天'),
         ),
-        DropdownButton<String>(
+        CurrencyButton(
+          key: const ValueKey('ledger-currency'),
           value: currency,
-          underline: const SizedBox(),
-          items: currencies
-              .map((c) => DropdownMenuItem(value: c, child: Text(c)))
-              .toList(),
-          onChanged: (v) => setState(() => currency = v!),
+          onChanged: (v) => updateFilters(() => currency = v),
         ),
       ],
     ),
     body: QueryView<HomeLedgerView>(
+      key: ValueKey((monthKey(month), currency)),
       value: ref.watch(homeLedgerProvider(query)),
       retry: () => ref.invalidate(homeLedgerProvider(query)),
-      builder: (view) {
+      builder: (view, refreshing) {
         final data = view.data;
+        final hidden = ref.watch(assetAmountsHiddenProvider);
         // Refresh category order without reloading the scoped ledger rows.
         final categoryChoices = AppSnapshot(
           [],
@@ -92,7 +93,7 @@ class _HomePageState extends ConsumerState<HomePage> {
           [],
           [],
           ref.watch(preferencesProvider).asData?.value ?? [],
-        ).categories;
+        );
         int total(String kind) => view.totals[kind] ?? 0;
         final income = total('income'), expense = total('expense');
         final budget = data.budgets
@@ -100,23 +101,28 @@ class _HomePageState extends ConsumerState<HomePage> {
             .firstOrNull
             ?.amount;
         final entries = data.entries;
-        final filtered = entries;
+        final filtered =
+            kind != null || category != null || search.trim().isNotEmpty;
+        final hasFilters = filtered || day != null;
+        final selectedDay = day == null ? null : view.daily[day];
         final green = calendarIncomeColor(Theme.of(context).brightness);
         final red = calendarExpenseColor(Theme.of(context).brightness);
         final dailyTotals = view.daily;
         final groups = <String, List<Entry>>{};
-        for (final entry in filtered) {
+        for (final entry in entries) {
           (groups[entry.date] ??= []).add(entry);
         }
         return ListView(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 80),
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           children: [
-            Card(
+            OverviewCard(
               key: const ValueKey('monthly-summary'),
-              borderOnForeground: false,
               child: Padding(
-                padding: const EdgeInsets.all(8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -152,7 +158,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 2),
                         child: Wrap(
-                          spacing: 16,
+                          spacing: 12,
                           runSpacing: 4,
                           children: [
                             Text(
@@ -161,9 +167,16 @@ class _HomePageState extends ConsumerState<HomePage> {
                                   : '预算 ${decimalMoney(budget, currency)}  ›',
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
+                            if (budget != null && budget > 0)
+                              Text(
+                                '已用 ${(expense / budget * 100).toStringAsFixed(0)}%',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
                             if (budget != null)
                               Text(
-                                '剩余 ${decimalMoney(budget - expense, currency)}',
+                                expense > budget
+                                    ? '超出 ${decimalMoney(expense - budget, currency)}'
+                                    : '剩余 ${decimalMoney(budget - expense, currency)}',
                                 style: Theme.of(context).textTheme.bodySmall
                                     ?.copyWith(
                                       color: expense > budget ? red : null,
@@ -185,7 +198,9 @@ class _HomePageState extends ConsumerState<HomePage> {
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
                         child: ParameterText(
-                          '借入 ${decimalMoney(total('borrow'), currency)} · 借出 ${decimalMoney(total('lend'), currency)}',
+                          hidden
+                              ? '借入 •••• · 借出 ••••'
+                              : '借入 ${decimalMoney(total('borrow'), currency)} · 借出 ${decimalMoney(total('lend'), currency)}',
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ),
@@ -193,152 +208,133 @@ class _HomePageState extends ConsumerState<HomePage> {
                 ),
               ),
             ),
-            Row(
-              children: [
-                IconButton(
-                  tooltip: '上个月',
-                  onPressed: () => moveMonth(-1),
-                  icon: const Icon(Icons.chevron_left),
-                ),
-                Expanded(
-                  child: Text(
-                    '${month.year} 年 ${month.month} 月',
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-                IconButton(
-                  tooltip: calendarExpanded ? '收起月历' : '展开月历',
-                  onPressed: () =>
-                      setState(() => calendarExpanded = !calendarExpanded),
-                  icon: Icon(
-                    calendarExpanded
-                        ? Icons.unfold_less
-                        : Icons.calendar_month_outlined,
-                  ),
-                ),
-                IconButton(
-                  tooltip: '下个月',
-                  onPressed: () => moveMonth(1),
-                  icon: const Icon(Icons.chevron_right),
-                ),
-              ],
+            MonthSwitcher(
+              month: month,
+              onChanged: (value) => updateFilters(() {
+                month = value;
+                day = null;
+              }),
             ),
             if (calendarExpanded) ...[
-              LedgerCalendar(
-                month: month,
-                currency: currency,
-                daily: dailyTotals,
-                selected: day,
-                onSelected: (value) =>
-                    setState(() => day = day == value ? null : value),
+              Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 462),
+                  child: LedgerCalendar(
+                    month: month,
+                    currency: currency,
+                    daily: dailyTotals,
+                    selected: day,
+                    onSelected: (value) =>
+                        updateFilters(() => day = day == value ? null : value),
+                  ),
+                ),
               ),
             ],
-            const SizedBox(height: 2),
-            ClearableSearch(
-              value: search,
-              hint: '搜索备注、往来人、分类或账户',
-              onChanged: (value) => setState(() => search = value),
-            ),
-            const SizedBox(height: 4),
-            Wrap(
-              spacing: 8,
-              children: [
-                if (day != null)
+            if (day != null)
+              Wrap(
+                spacing: 10,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
                   FilterChip(
                     label: Text(day!),
-                    selected: day != null,
-                    onSelected: (_) => setState(() => day = null),
+                    selected: true,
+                    onSelected: (_) => updateFilters(() => day = null),
                   ),
-                PopupMenuButton<String>(
-                  onSelected: (v) => setState(
-                    () => kind = v.isEmpty ? null : EntryKind.values.byName(v),
+                  Text(
+                    '收 ${decimalMoney(selectedDay?['income'] ?? 0, currency)}',
+                    style: TextStyle(color: green),
                   ),
-                  itemBuilder: (_) => [
-                    const PopupMenuItem(value: '', child: Text('全部类型')),
-                    ...EntryKind.values.map(
-                      (k) => PopupMenuItem(value: k.name, child: Text(k.label)),
-                    ),
-                  ],
-                  child: Chip(
-                    label: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(kind?.label ?? '全部类型'),
-                        const Icon(Icons.arrow_drop_down, size: 16),
-                      ],
-                    ),
+                  Text(
+                    '支 ${decimalMoney(selectedDay?['expense'] ?? 0, currency)}',
+                    style: TextStyle(color: red),
                   ),
-                ),
-                PopupMenuButton<String>(
-                  onSelected: (v) =>
-                      setState(() => category = v.isEmpty ? null : v),
-                  itemBuilder: (_) => [
-                    const PopupMenuItem(value: '', child: Text('全部分类')),
-                    ...categoryChoices.map(
-                      (c) => PopupMenuItem(
-                        value: c.id,
-                        child: ParameterText(
-                          '${c.name} · ${c.kind == 'income' ? '收入' : '支出'}',
-                        ),
-                      ),
-                    ),
-                  ],
-                  child: Chip(
-                    label: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          category == null ? '全部分类' : data.category(category),
-                        ),
-                        const Icon(Icons.arrow_drop_down, size: 16),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            if (filtered.isEmpty) ...[
-              EmptyState(
-                view.monthCount == 0 ? '暂无账目' : '没有匹配的账目',
-                view.monthCount == 0 ? '点击“记一笔”添加。' : '可清除筛选，查看本月其他账目。',
+                ],
               ),
-              if (day != null ||
-                  kind != null ||
-                  category != null ||
-                  search.isNotEmpty)
+            const SizedBox(height: 4),
+            ClearableSearch(
+              key: const ValueKey('ledger-search'),
+              value: search,
+              hint: '搜索备注、分类、账户或往来人',
+              onChanged: (value) => updateFilters(() => search = value),
+            ),
+            LedgerFilters(
+              kind: kind?.name ?? '',
+              category: category,
+              categories: categoryChoices,
+              onKind: (value) => updateFilters(() {
+                kind = value.isEmpty ? null : EntryKind.values.byName(value);
+                if (!data.categories.any(
+                  (c) => c.id == category && c.kind == value,
+                )) {
+                  category = null;
+                }
+              }),
+              onCategory: (value) => updateFilters(() {
+                category = value?.id;
+                if (value != null) kind = EntryKind.values.byName(value.kind);
+              }),
+            ),
+            if (refreshing && limit == 100)
+              const LinearProgressIndicator()
+            else ...[
+              if (hasFilters)
+                Wrap(
+                  spacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      '筛选结果 ${view.count} 笔',
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                    if (filtered && view.count > 0)
+                      for (final k in [EntryKind.expense, EntryKind.income])
+                        if (view.matchingTotal(k) != 0)
+                          Text(
+                            '${k.label} ${decimalMoney(view.matchingTotal(k), currency)}',
+                            style: AppTypography.amount.copyWith(
+                              color: k == EntryKind.expense ? red : green,
+                            ),
+                          ),
+                    TextButton(
+                      onPressed: clearFilters,
+                      child: const Text('清除筛选'),
+                    ),
+                  ],
+                ),
+              if (entries.isEmpty)
+                EmptyState(
+                  view.monthCount == 0 ? '暂无账目' : '没有匹配的账目',
+                  view.monthCount == 0 ? '点击“记一笔”添加。' : '可清除筛选，查看本月其他账目。',
+                ),
+              for (final group in groups.entries)
+                EntryDayCard(
+                  date: group.key,
+                  entries: group.value,
+                  data: data,
+                  totals:
+                      (view.filteredDaily.isEmpty
+                          ? view.daily
+                          : view.filteredDaily)[group.key] ??
+                      {},
+                  currency: currency,
+                  filtered: filtered,
+                  partial:
+                      view.count > entries.length &&
+                      group.key == entries.last.date,
+                ),
+              if (refreshing)
+                const LinearProgressIndicator()
+              else if (view.count > entries.length)
                 TextButton(
-                  onPressed: () => setState(() {
-                    day = null;
-                    kind = null;
-                    category = null;
-                    search = '';
-                  }),
-                  child: const Text('清除筛选'),
+                  onPressed: () => setState(() => limit += 100),
+                  child: const Text('显示更多记录'),
                 ),
             ],
-            for (final group in groups.entries)
-              EntryDayCard(
-                date: group.key,
-                entries: group.value,
-                data: data,
-                totals:
-                    (view.filteredDaily.isEmpty
-                        ? view.daily
-                        : view.filteredDaily)[group.key] ??
-                    {},
-                currency: currency,
-                filtered: kind != null || category != null || search.isNotEmpty,
-              ),
-            if (view.count > entries.length)
-              TextButton(
-                onPressed: () => setState(() => limit += 100),
-                child: const Text('显示更多记录'),
-              ),
           ],
         );
       },
     ),
-    floatingActionButton: FloatingActionButton.extended(
+    bottomNavigationBar: CreateAction(
       onPressed: () => openForm(
         context,
         EntryForm(
@@ -346,8 +342,7 @@ class _HomePageState extends ConsumerState<HomePage> {
           initialCurrency: currency,
         ),
       ),
-      icon: const Icon(Icons.add),
-      label: const Text('记一笔'),
+      label: '记一笔',
     ),
   );
 }
@@ -361,12 +356,13 @@ class EntryDayCard extends StatelessWidget {
     required this.totals,
     required this.currency,
     this.filtered = false,
+    this.partial = false,
   });
   final String date, currency;
   final List<Entry> entries;
   final AppSnapshot data;
   final Map<String, int> totals;
-  final bool filtered;
+  final bool filtered, partial;
   @override
   Widget build(BuildContext context) {
     final day = parseDate(date);
@@ -377,27 +373,37 @@ class EntryDayCard extends StatelessWidget {
         : date == yesterday
         ? ' · 昨天'
         : '';
+    final subtotal = [
+      if ((totals['income'] ?? 0) != 0)
+        '收 ${decimalMoney(totals['income']!, currency)}',
+      if ((totals['expense'] ?? 0) != 0)
+        '支 ${decimalMoney(totals['expense']!, currency)}',
+    ];
     return Card(
       key: ValueKey('day-group-$date'),
       borderOnForeground: false,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+            padding: const EdgeInsets.fromLTRB(12, 9, 12, 2),
             child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
               spacing: 8,
               runSpacing: 2,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                ParameterText(
+                Text(
                   '${day.month}月${day.day}日$relative · 周${['一', '二', '三', '四', '五', '六', '日'][day.weekday - 1]}',
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
-                ParameterText(
-                  '${filtered ? '筛选合计 · ' : ''}收 ${decimalMoney(totals['income'] ?? 0, currency)} · 支 ${decimalMoney(totals['expense'] ?? 0, currency)}',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
+                if (subtotal.isNotEmpty && (entries.length > 1 || partial))
+                  Text(
+                    '${filtered ? '筛选合计 · ' : ''}${subtotal.join(' · ')}',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
               ],
             ),
           ),
@@ -425,6 +431,9 @@ class EntryTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final kind = EntryKind.values.byName(entry.kind);
     final account = data.account(entry.accountId);
+    final maskAmount =
+        (kind.isDebt || kind.isInvestment) &&
+        ref.watch(assetAmountsHiddenProvider);
     final links = data.links.where((l) => l.entryId == entry.id);
     final content = Column(
       children: [
@@ -463,13 +472,15 @@ class EntryTile extends ConsumerWidget {
                 overflow: TextOverflow.ellipsis,
               );
               final amount = Text(
-                '${kind == EntryKind.transfer
-                    ? '转出 '
-                    : kind.isInvestment
-                    ? ''
-                    : kind.direction > 0
-                    ? '+'
-                    : '-'}${decimalMoney(entry.amount, account.currency)}',
+                maskAmount
+                    ? '••••'
+                    : '${kind == EntryKind.transfer
+                          ? '转出 '
+                          : kind.isInvestment
+                          ? ''
+                          : kind.direction > 0
+                          ? '+'
+                          : '-'}${decimalMoney(entry.amount, account.currency)}',
                 style: AppTypography.amount.copyWith(
                   color: kind == EntryKind.income
                       ? calendarIncomeColor(Theme.of(context).brightness)
@@ -509,15 +520,30 @@ class EntryTile extends ConsumerWidget {
                     );
             },
           ),
-          subtitle: ParameterText(
-            '${grouped ? '' : '${entry.date} · '}${account.name}${entry.targetAccountId == null ? '' : ' → ${data.account(entry.targetAccountId!).name}'}${entry.counterparty.isEmpty ? '' : ' · ${entry.counterparty}'}${entry.note.isEmpty ? '' : '\n${entry.note}'}',
+          subtitle: Text(
+            '${grouped ? '' : '${entry.date} · '}${account.name}${entry.targetAccountId == null ? '' : ' → ${data.account(entry.targetAccountId!).name}'}${entry.counterparty.isEmpty ? '' : ' · ${entry.counterparty}'}${entry.note.isEmpty ? '' : ' · ${entry.note}'}',
             maxLines: 2,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
             overflow: TextOverflow.ellipsis,
           ),
           trailing: PopupMenuButton<String>(
             tooltip: '账目操作',
             onSelected: (action) async {
-              if (action == 'item') {
+              if (action == 'repeat') {
+                await openForm(
+                  context,
+                  EntryForm(
+                    initialKind: kind,
+                    initialCurrency: account.currency,
+                    initialAccountId: account.id,
+                    initialCategoryId: entry.categoryId,
+                    initialAmount: entry.amount,
+                    initialNote: entry.note,
+                  ),
+                );
+              } else if (action == 'item') {
                 await openForm(
                   context,
                   EntryForm(entry: entry, initialRecordItem: true),
@@ -531,6 +557,8 @@ class EntryTile extends ConsumerWidget {
               }
             },
             itemBuilder: (_) => [
+              if (kind.needsCategory && !data.hasArchivedAccount(entry))
+                const PopupMenuItem(value: 'repeat', child: Text('再记一笔')),
               if (kind == EntryKind.expense)
                 const PopupMenuItem(value: 'item', child: Text('记物')),
               const PopupMenuItem(value: 'delete', child: Text('删除账目')),

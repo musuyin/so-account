@@ -64,6 +64,11 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('完整备份已恢复')));
+        // Discard retained tabs, drafts and previews from the old ledger.
+        PaintingBinding.instance.imageCache
+          ..clear()
+          ..clearLiveImages();
+        ref.read(appSessionProvider.notifier).restart();
       }
     });
     if (mounted) {

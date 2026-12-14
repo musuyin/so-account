@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/currency_button.dart';
 import '../../../app/providers/providers.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../../app/widgets.dart';
 import 'report_records_page.dart';
+import '../../ledger/presentation/ledger_filters.dart';
 import '../../../core/money/money.dart';
 import '../../../core/time/business_date.dart';
 import '../domain/report_range.dart';
@@ -12,8 +14,8 @@ import '../data/statistics_repository.dart';
 import 'report_charts.dart';
 import 'finance_export_page.dart';
 
-final reportProvider =
-    StreamProvider.family<FinanceReport, (String, String, String, String)>(
+final reportProvider = StreamProvider.autoDispose
+    .family<FinanceReport, (String, String, String, String)>(
       (ref, key) =>
           StatisticsRepository(ref.watch(databaseProvider)).watchReport(
             ReportRange(
@@ -47,7 +49,7 @@ class _StatisticsPageState extends ConsumerState<StatisticsPage> {
     customEnd: customEnd,
   );
   void move(int delta) => setState(() {
-    anchor = switch (period) {
+    final next = switch (period) {
       ReportPeriod.week => DateTime(
         anchor.year,
         anchor.month,
@@ -57,19 +59,23 @@ class _StatisticsPageState extends ConsumerState<StatisticsPage> {
       ReportPeriod.year => DateTime(anchor.year + delta),
       ReportPeriod.custom => anchor,
     };
+    if (next.year >= 1900 && next.year <= 2100) anchor = next;
   });
   Future<void> selectRange() async {
-    if (period == ReportPeriod.custom) {
+    if (period == ReportPeriod.month) {
+      final picked = await chooseMonth(context, anchor);
+      if (mounted && picked != null) setState(() => anchor = picked);
+    } else if (period == ReportPeriod.custom) {
       final picked = await showDateRangePicker(
         context: context,
         firstDate: DateTime(1900),
-        lastDate: DateTime(2100),
+        lastDate: DateTime(2100, 12, 31),
         initialDateRange: DateTimeRange(
           start: range.start,
           end: DateTime(range.end.year, range.end.month, range.end.day - 1),
         ),
       );
-      if (picked != null) {
+      if (mounted && picked != null) {
         setState(() {
           customStart = picked.start;
           customEnd = picked.end;
@@ -79,10 +85,10 @@ class _StatisticsPageState extends ConsumerState<StatisticsPage> {
       final picked = await showDatePicker(
         context: context,
         firstDate: DateTime(1900),
-        lastDate: DateTime(2100),
+        lastDate: DateTime(2100, 12, 31),
         initialDate: anchor,
       );
-      if (picked != null) setState(() => anchor = picked);
+      if (mounted && picked != null) setState(() => anchor = picked);
     }
   }
 
@@ -103,17 +109,10 @@ class _StatisticsPageState extends ConsumerState<StatisticsPage> {
             ),
             icon: const Icon(Icons.file_download_outlined),
           ),
-          DropdownButton<String>(
+          CurrencyButton(
             key: const ValueKey('statistics-currency'),
             value: currency,
-            underline: const SizedBox.shrink(),
-            items: [
-              for (final value in currencies)
-                DropdownMenuItem(value: value, child: Text(value)),
-            ],
-            onChanged: (value) {
-              if (value != null) setState(() => currency = value);
-            },
+            onChanged: (v) => setState(() => currency = v),
           ),
         ],
       ),
@@ -190,8 +189,7 @@ class _StatisticsPageState extends ConsumerState<StatisticsPage> {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Card(
-                    borderOnForeground: false,
+                  OverviewCard(
                     child: Padding(
                       padding: const EdgeInsets.all(12),
                       child: Column(
@@ -230,12 +228,26 @@ class _StatisticsPageState extends ConsumerState<StatisticsPage> {
                               ),
                             ],
                           ),
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              '统计 ${r.days} 天，日均按该天数计算',
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
+                          const Divider(),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                '统计 ${r.days} 天，日均按该天数计算',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                              TextButton.icon(
+                                key: const ValueKey('period-records'),
+                                icon: const Icon(
+                                  Icons.receipt_long_outlined,
+                                  size: 17,
+                                ),
+                                onPressed: () => records(r.start, r.end),
+                                label: const Text('收支明细'),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -265,7 +277,7 @@ class _StatisticsPageState extends ConsumerState<StatisticsPage> {
                                   ('收回借出', data.collect),
                                 ])
                                   ParameterText(
-                                    '${row.$1} ${decimalMoney(row.$2, currency)}',
+                                    '${row.$1} ${assetsHidden ? '••••' : decimalMoney(row.$2, currency)}',
                                   ),
                               ],
                             ),

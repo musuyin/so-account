@@ -25,6 +25,9 @@ class EntryForm extends ConsumerStatefulWidget {
     this.entry,
     this.initialDate,
     this.initialKind,
+    this.initialCategoryId,
+    this.initialAmount,
+    this.initialNote,
     this.initialDebt,
     this.initialCounterparty,
     this.initialDebtAccountId,
@@ -36,6 +39,8 @@ class EntryForm extends ConsumerStatefulWidget {
   });
   final Entry? entry;
   final EntryKind? initialKind;
+  final String? initialCategoryId, initialNote;
+  final int? initialAmount;
   final Entry? initialDebt;
   final String? initialCounterparty;
   final String? initialDebtAccountId;
@@ -61,7 +66,7 @@ class _EntryFormState extends ConsumerState<EntryForm> {
     investmentProductId:
         widget.entry?.investmentProductId ?? widget.initialProductId,
     unitPrice: widget.entry?.unitPrice,
-    categoryId: widget.entry?.categoryId,
+    categoryId: widget.entry?.categoryId ?? widget.initialCategoryId,
     debtId: widget.entry?.debtId ?? widget.initialDebt?.id,
     debtAccountId:
         widget.entry?.debtAccountId ??
@@ -97,7 +102,9 @@ class _EntryFormState extends ConsumerState<EntryForm> {
   final amount = TextEditingController();
   late final price = TextEditingController(text: widget.entry?.unitPrice);
   bool promptedItem = false;
-  late final note = TextEditingController(text: widget.entry?.note);
+  late final note = TextEditingController(
+    text: widget.entry?.note ?? widget.initialNote,
+  );
   late final counterparty = TextEditingController(
     text: widget.entry?.counterparty ?? widget.initialCounterparty,
   );
@@ -131,6 +138,25 @@ class _EntryFormState extends ConsumerState<EntryForm> {
   Widget build(BuildContext context) => DataView(
     builder: (data) {
       final historical = widget.entry ?? widget.initialDebt;
+      final hidden = ref.watch(assetAmountsHiddenProvider);
+      final editingKind = widget.entry == null
+          ? null
+          : EntryKind.values.byName(widget.entry!.kind);
+      if (hidden &&
+          editingKind != null &&
+          (editingKind.isDebt || editingKind.isInvestment)) {
+        return const HiddenAssetForm();
+      }
+      String remaining(Entry original, String currency) => hidden
+          ? '••••'
+          : decimalMoney(
+              debtRemaining(
+                original,
+                data.entries,
+                excludingId: widget.entry?.id,
+              ),
+              currency,
+            );
       if (historical != null && data.hasArchivedAccount(historical)) {
         return Scaffold(
           appBar: AppBar(
@@ -223,8 +249,9 @@ class _EntryFormState extends ConsumerState<EntryForm> {
       var account = data.account(accountId!);
       final firstBuild = !initialized;
       if (!initialized) {
-        if (widget.entry != null) {
-          amount.text = decimalMoney(widget.entry!.amount, account.currency);
+        final initialAmount = widget.entry?.amount ?? widget.initialAmount;
+        if (initialAmount != null) {
+          amount.text = decimalMoney(initialAmount, account.currency);
         }
         initialized = true;
       }
@@ -331,7 +358,7 @@ class _EntryFormState extends ConsumerState<EntryForm> {
                   ? kind.isReimbursement
                         ? '选择原始报销'
                         : '选择原始借贷'
-                  : '${selectedDebt.counterparty} · 剩余 ${decimalMoney(debtRemaining(selectedDebt, data.entries, excludingId: widget.entry?.id), account.currency)}'
+                  : '${selectedDebt.counterparty} · 剩余 ${remaining(selectedDebt, account.currency)}'
             : debtAccount?.name ?? '选择$debtSide账户',
         () async {
           if (!kind.isSettlement) {
@@ -370,7 +397,7 @@ class _EntryFormState extends ConsumerState<EntryForm> {
                                       : e.counterparty,
                                 ),
                                 subtitle: ParameterText(
-                                  '${e.date} · 剩余 ${decimalMoney(debtRemaining(e, data.entries, excludingId: widget.entry?.id), account.currency)}${e.note.isEmpty ? '' : ' · ${e.note}'}',
+                                  '${e.date} · 剩余 ${remaining(e, account.currency)}${e.note.isEmpty ? '' : ' · ${e.note}'}',
                                 ),
                                 selected: e.id == debtId,
                                 onTap: () => Navigator.pop(context, e.id),
@@ -803,7 +830,7 @@ class _EntryFormState extends ConsumerState<EntryForm> {
                                     context: context,
                                     initialDate: date,
                                     firstDate: DateTime(1900),
-                                    lastDate: DateTime(2100),
+                                    lastDate: DateTime(2100, 12, 31),
                                   );
                                   if (mounted && value != null) {
                                     setState(() => date = value);

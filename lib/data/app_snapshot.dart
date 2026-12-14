@@ -62,7 +62,7 @@ class AppSnapshot {
   );
   Account account(String id) => accounts.firstWhere((a) => a.id == id);
   String category(String? id) =>
-      categories.where((c) => c.id == id).firstOrNull?.name ?? '往来';
+      _categories.where((c) => c.id == id).firstOrNull?.name ?? '往来';
   String preference(String key, String fallback) =>
       preferences.where((p) => p.key == key).firstOrNull?.value ?? fallback;
 }

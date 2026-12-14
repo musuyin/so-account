@@ -31,7 +31,7 @@ ThemeData appTheme(
     fontWeight: FontWeight.w600,
   );
   return ThemeData(
-    textTheme: const TextTheme(
+    textTheme: TextTheme(
       displayLarge: title,
       displayMedium: title,
       displaySmall: title,
@@ -39,12 +39,12 @@ ThemeData appTheme(
       headlineMedium: title,
       headlineSmall: title,
       titleLarge: title,
-      titleMedium: TextStyle(
+      titleMedium: const TextStyle(
         fontFamily: 'NotoSansSC',
         fontSize: 15,
         fontWeight: FontWeight.w600,
       ),
-      titleSmall: body,
+      titleSmall: body.copyWith(fontWeight: FontWeight.w600),
       bodyLarge: body,
       bodyMedium: body,
       bodySmall: small,
@@ -63,17 +63,26 @@ ThemeData appTheme(
     ),
     navigationBarTheme: NavigationBarThemeData(
       height: 64,
-      backgroundColor: colors.surface,
+      backgroundColor: colors.surfaceContainerLow,
       elevation: 0,
-      indicatorColor: colors.secondaryContainer,
-      labelTextStyle: WidgetStatePropertyAll(
-        TextStyle(
-          fontFamily: 'NotoSansSC',
-          fontSize: 12,
-          fontWeight: FontWeight.w500,
-          color: colors.onSurfaceVariant,
+      indicatorColor: colors.primary.withValues(alpha: .13),
+      iconTheme: WidgetStateProperty.resolveWith(
+        (states) => IconThemeData(
+          color: states.contains(WidgetState.selected)
+              ? colors.primary
+              : colors.onSurfaceVariant,
+          size: 22,
         ),
       ),
+      labelTextStyle: WidgetStateProperty.resolveWith((states) {
+        final active = states.contains(WidgetState.selected);
+        return TextStyle(
+          fontFamily: 'NotoSansSC',
+          fontSize: 12,
+          fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+          color: active ? colors.primary : colors.onSurfaceVariant,
+        );
+      }),
     ),
     floatingActionButtonTheme: FloatingActionButtonThemeData(
       extendedSizeConstraints: const BoxConstraints.tightFor(height: 48),
@@ -81,8 +90,8 @@ ThemeData appTheme(
       highlightElevation: 0,
       focusElevation: 0,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      backgroundColor: colors.primaryContainer,
-      foregroundColor: colors.onPrimaryContainer,
+      backgroundColor: colors.primary,
+      foregroundColor: colors.onPrimary,
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
@@ -91,7 +100,12 @@ ThemeData appTheme(
     chipTheme: ChipThemeData(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       side: BorderSide(color: colors.outlineVariant.withValues(alpha: .5)),
-      selectedColor: colors.primaryContainer,
+      backgroundColor: colors.surfaceContainerLow,
+      selectedColor: Color.alphaBlend(
+        colors.primary.withValues(alpha: .16),
+        colors.surfaceContainerLow,
+      ),
+      checkmarkColor: colors.primary,
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
     ),
     appBarTheme: AppBarTheme(
@@ -110,7 +124,7 @@ ThemeData appTheme(
       margin: const EdgeInsets.symmetric(vertical: 3),
       elevation: 0,
       color: colors.surfaceContainerLow,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
     ),
     listTileTheme: const ListTileThemeData(
       minTileHeight: 56,

@@ -142,7 +142,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       for (final name in ['日用品', '食物']) {
-        await tester.tap(find.text(name));
+        await tester.tap(find.widgetWithText(FilterChip, name));
         await tester.pump();
         expect(
           tester
